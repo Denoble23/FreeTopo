@@ -1,0 +1,787 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreeTopo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+/* Layout: control panel left, map stage right; stacks on phones. Palette: forest ink, cool paper, survey-marker orange. */
+:root{
+  --paper:#f2f4f1; --panel:#fafbf9; --ink:#14231f; --muted:#5b6a64; --line:#d5dad4;
+  --accent:#d9501e; --accent-ink:#ffffff; --teal:#1d6b66; --soft:#e6ebe6;
+  --warn:#8a5200; --warnbg:#fff1d6; --bad:#a3261a;
+  --display:'Space Grotesk','Inter',system-ui,sans-serif; --body:'Inter',system-ui,sans-serif; --mono:'IBM Plex Mono',ui-monospace,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{--paper:#0f1613; --panel:#151e1a; --ink:#e6ece8; --muted:#93a39b; --line:#2a3730; --accent:#f06a38; --accent-ink:#1a0d06; --teal:#4fb5ac; --soft:#1d2823; --warn:#f1b24a; --warnbg:#2c2210; --bad:#ff8a7a; color-scheme:dark}
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font:14px/1.5 var(--body);display:flex;flex-direction:column;min-height:100%}
+header.top{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel);flex:none}
+.brand{display:flex;align-items:center;gap:10px;font:700 18px var(--display);letter-spacing:-.01em}
+.brand svg{width:28px;height:28px}
+.tag{color:var(--muted);font-size:13px;margin-left:auto;text-align:right}
+.app{flex:1;min-height:0;display:grid;grid-template-columns:392px minmax(0,1fr)}
+.panel{overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:16px;display:flex;flex-direction:column;gap:18px}
+.stage{position:relative;min-height:0;min-width:0}
+#map{position:absolute;inset:0;background:var(--soft)}
+#map.drawing{cursor:crosshair}
+h2{font:700 12px var(--display);letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:0 0 8px}
+.step{display:flex;flex-direction:column;gap:8px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{min-width:0}
+input[type=text],input[type=number],select{font:inherit;color:var(--ink);background:var(--paper);border:1px solid var(--line);border-radius:6px;padding:7px 9px;width:100%}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+label.f{display:flex;flex-direction:column;gap:3px;font-size:12px;color:var(--muted);flex:1 1 120px}
+label.ck{display:flex;gap:8px;align-items:center;cursor:pointer}
+.btn{font:600 13px var(--body);border:1px solid var(--line);background:var(--paper);color:var(--ink);border-radius:6px;padding:8px 12px;cursor:pointer}
+.btn:hover:not(:disabled){border-color:var(--ink)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover:not(:disabled){filter:brightness(1.07)}
+.info{font:12.5px var(--mono);color:var(--muted);background:var(--soft);border-radius:6px;padding:8px 10px;min-height:36px}
+.info.warn{background:var(--warnbg);color:var(--warn)}
+.note{font-size:12px;color:var(--muted)}
+.bar{height:4px;background:var(--soft);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+#log{font:12px var(--mono);color:var(--muted);max-height:110px;overflow:auto;white-space:pre-wrap}
+.dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dl .btn{text-align:left;display:flex;flex-direction:column;gap:1px}
+.dl .btn small{font:400 11px var(--body);color:var(--muted)}
+.dl .btn.wide{grid-column:1/-1;background:var(--ink);color:var(--paper);border-color:var(--ink)}
+.dl .btn.wide small{color:inherit;opacity:.7}
+.seg{position:absolute;z-index:500;top:10px;right:10px;display:flex;gap:6px}
+.seg .btn{box-shadow:0 1px 4px #0003;background:var(--panel)}
+.seg .btn.on{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+#view3d{position:absolute;inset:0;z-index:600;background:linear-gradient(#cfd9d6,#eef1ec)}
+@media (prefers-color-scheme:dark){#view3d{background:linear-gradient(#17211d,#0b100e)}}
+#view3d canvas{display:block;width:100%;height:100%;touch-action:none}
+#view3d .close{position:absolute;top:10px;right:10px}
+#view3d .hint{position:absolute;left:12px;bottom:10px;font-size:12px;color:var(--muted)}
+details{border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font:700 12px var(--display);letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+details ul{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:12.5px}
+@media (max-width:820px){
+  .app{display:flex;flex-direction:column}
+  .stage{height:58vh;flex:none}
+  .panel{overflow:visible;border-right:0}
+  .tag{display:none}
+  body{min-height:0}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="1.6"><path d="M4 18c0-8 6-13 13-13s11 5 11 11-5 11-12 11S4 25 4 18z"/><path d="M8.5 18c0-5.5 4-9 8.5-9s7.5 3.5 7.5 7.5-3.5 7.5-8 7.5-8-2.5-8-6z" stroke="#d9501e"/><path d="M13 17.5c0-2.5 1.8-4 4-4s3.5 1.5 3.5 3.5-1.6 3.5-3.8 3.5-3.7-1-3.7-3z"/></g></svg>
+    FreeTopo
+  </div>
+  <div class="tag">Free terrain, building and satellite export for any place on Earth</div>
+</header>
+
+<main class="app">
+<aside class="panel">
+  <section class="step">
+    <h2>1. Pick an area</h2>
+    <div class="row"><input id="q" type="text" placeholder="Search a place, e.g. Kololo, Kampala" aria-label="Search a place"><button class="btn" id="goBtn">Go</button></div>
+    <div class="row">
+      <button class="btn primary" id="drawBtn">Draw area on map</button>
+      <button class="btn" id="viewBtn">Use current map view</button>
+    </div>
+    <div class="info" id="areaInfo">No area yet. Draw a box on the map.</div>
+  </section>
+
+  <section class="step">
+    <h2>2. What to include</h2>
+    <label class="ck"><input type="checkbox" id="lyBuild" checked> Buildings (OpenStreetMap)</label>
+    <label class="ck"><input type="checkbox" id="lyRoad" checked> Roads</label>
+    <label class="ck"><input type="checkbox" id="lyWater" checked> Water</label>
+    <div class="row">
+      <label class="f">Contour interval
+        <select id="interval"><option value="1">1 m</option><option value="2">2 m</option><option value="5" selected>5 m</option><option value="10">10 m</option><option value="20">20 m</option><option value="50">50 m</option></select></label>
+      <label class="f">Major line every
+        <select id="major"><option value="2">2nd</option><option value="4">4th</option><option value="5" selected>5th</option><option value="10">10th</option></select></label>
+    </div>
+    <div class="row">
+      <label class="f">Coordinates
+        <select id="crs"><option value="utm" selected>UTM (real-world)</option><option value="local">Local, 0,0 at SW corner</option></select></label>
+      <label class="f">Elevation detail
+        <select id="zoom"><option value="auto" selected>Auto</option><option value="12">Coarse</option><option value="13">Low</option><option value="14">Medium</option><option value="15">Highest</option></select></label>
+    </div>
+    <div class="row">
+      <label class="f">Smoothing
+        <select id="smooth"><option value="0">None</option><option value="1" selected>Light</option><option value="2">Medium</option><option value="3">Strong</option></select></label>
+      <label class="f">Vertical exaggeration
+        <input id="exag" type="number" min="0.5" max="10" step="0.5" value="1"></label>
+    </div>
+    <label class="ck"><input type="checkbox" id="drape" checked> Place buildings and roads at ground height in DXF</label>
+  </section>
+
+  <section class="step">
+    <h2>3. Generate</h2>
+    <button class="btn primary" id="genBtn" disabled>Generate terrain</button>
+    <div class="bar" aria-hidden="true"><i id="prog"></i></div>
+    <div id="log" aria-live="polite"></div>
+    <div class="info" id="stats" hidden></div>
+  </section>
+
+  <section class="step">
+    <h2>4. Download</h2>
+    <div class="dl" id="dl">
+      <button class="btn" data-k="dxf" disabled>DXF<small>AutoCAD, Civil 3D, QGIS</small></button>
+      <button class="btn" data-k="geojson" disabled>GeoJSON<small>QGIS, ArcGIS, web maps</small></button>
+      <button class="btn" data-k="obj" disabled>OBJ<small>Terrain and buildings, 3D</small></button>
+      <button class="btn" data-k="stl" disabled>STL<small>Terrain block for 3D printing</small></button>
+      <button class="btn" data-k="shp" disabled>Shapefile (ZIP)<small>QGIS, ArcGIS, one file per layer</small></button>
+      <button class="btn" data-k="csv" disabled>CSV<small>X, Y, Z elevation points</small></button>
+      <button class="btn" data-k="png" disabled>Satellite PNG<small>With world file</small></button>
+      <button class="btn wide" data-k="zip" disabled>Everything as ZIP<small>All of the above in one file</small></button>
+    </div>
+    <label class="f" style="flex:none">3D print model width (mm)
+      <input id="mm" type="number" min="20" max="400" step="10" value="150"></label>
+  </section>
+
+  <details>
+    <summary>Data and limits</summary>
+    <ul>
+      <li>Elevation: Terrain Tiles on AWS (SRTM, ASTER and national datasets). Global coverage is roughly 30 m resolution, so contours under 5 m intervals show model detail, not surveyed ground.</li>
+      <li>Buildings, roads, water: OpenStreetMap contributors (ODbL), via Overpass. Heights come from OSM tags; untagged buildings use 6 m.</li>
+      <li>Satellite: Esri World Imagery. Check Esri's terms before using it commercially.</li>
+      <li>Not a replacement for a licensed land survey.</li>
+      <li>Areas are limited to 6 km on a side. Dense city blocks over 2.5 km can be slow or time out on Overpass.</li>
+    </ul>
+  </details>
+</aside>
+
+<section class="stage">
+  <div id="map"></div>
+  <div class="seg">
+    <button class="btn on" id="bmOsm">Map</button>
+    <button class="btn" id="bmSat">Satellite</button>
+    <button class="btn" id="v3dBtn" disabled>3D preview</button>
+  </div>
+  <div id="view3d" hidden>
+    <canvas id="c3d"></canvas>
+    <button class="btn close" id="close3d">Close 3D</button>
+    <div class="hint">Drag to rotate. Scroll or pinch to zoom.</div>
+  </div>
+</section>
+</main>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script>
+// ==PURE-START==
+const PI=Math.PI;
+const lonToPx=(lon,z)=>(lon+180)/360*256*2**z;
+const latToPy=(lat,z)=>{const s=Math.sin(lat*PI/180);return(0.5-Math.log((1+s)/(1-s))/(4*PI))*256*2**z;};
+const pxToLon=(px,z)=>px/(256*2**z)*360-180;
+const pyToLat=(py,z)=>{const n=PI-2*PI*py/(256*2**z);return 180/PI*Math.atan(0.5*(Math.exp(n)-Math.exp(-n)));};
+
+function toUTM(lat,lon,zone){
+  const a=6378137,f=1/298.257223563,k0=0.9996,e2=f*(2-f),ep2=e2/(1-e2);
+  const lon0=((zone-1)*6-180+3)*PI/180,phi=lat*PI/180,lam=lon*PI/180;
+  const N=a/Math.sqrt(1-e2*Math.sin(phi)**2),T=Math.tan(phi)**2,C=ep2*Math.cos(phi)**2,A=Math.cos(phi)*(lam-lon0);
+  const e4=e2*e2,e6=e4*e2;
+  const M=a*((1-e2/4-3*e4/64-5*e6/256)*phi-(3*e2/8+3*e4/32+45*e6/1024)*Math.sin(2*phi)+(15*e4/256+45*e6/1024)*Math.sin(4*phi)-(35*e6/3072)*Math.sin(6*phi));
+  const x=k0*N*(A+(1-T+C)*A**3/6+(5-18*T+T*T+72*C-58*ep2)*A**5/120)+500000;
+  let y=k0*(M+N*Math.tan(phi)*(A*A/2+(5-T+9*C+4*C*C)*A**4/24+(61-58*T+T*T+600*C-330*ep2)*A**6/720));
+  if(lat<0)y+=1e7;
+  return[x,y];
+}
+
+function blur(el,W,H,n){
+  let a=el,b=new Float32Array(el.length);
+  for(let k=0;k<n;k++){
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      let s=0,c=0;
+      for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=H)continue;
+        for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=W)continue;s+=a[yy*W+xx];c++;}}
+      b[y*W+x]=s/c;
+    }
+    [a,b]=[b,a];
+  }
+  return a;
+}
+
+// Marching squares. Edge ids: top/bottom edges 2*(y*W+x), side edges 2*(y*W+x)+1, so neighbouring cells share ids.
+const CASES=[[],[[3,2]],[[2,1]],[[3,1]],[[0,1]],null,[[0,2]],[[0,3]],[[0,3]],[[0,2]],null,[[0,1]],[[3,1]],[[2,1]],[[3,2]],[]];
+function edgePt(e,x,y,a,b,c,d,t,W){
+  if(e===0)return[2*(y*W+x),x+(t-a)/(b-a),y];
+  if(e===1)return[2*(y*W+x+1)+1,x+1,y+(t-b)/(c-b)];
+  if(e===2)return[2*((y+1)*W+x),x+(t-d)/(c-d),y+1];
+  return[2*(y*W+x)+1,x,y+(t-a)/(d-a)];
+}
+function contourChains(el,W,H,t){
+  const segs=[],P=new Map(),adj=new Map();
+  const link=(id,i)=>{let l=adj.get(id);if(!l){l=[];adj.set(id,l);}l.push(i);};
+  for(let y=0;y<H-1;y++)for(let x=0;x<W-1;x++){
+    const a=el[y*W+x],b=el[y*W+x+1],c=el[(y+1)*W+x+1],d=el[(y+1)*W+x];
+    const k=(a>=t?8:0)|(b>=t?4:0)|(c>=t?2:0)|(d>=t?1:0);
+    if(k===0||k===15)continue;
+    let cs=CASES[k];
+    if(!cs){
+      const hi=(a+b+c+d)/4>=t;
+      cs=k===5?(hi?[[0,3],[2,1]]:[[0,1],[3,2]]):(hi?[[0,1],[3,2]]:[[0,3],[2,1]]);
+    }
+    for(const [e1,e2] of cs){
+      const p=edgePt(e1,x,y,a,b,c,d,t,W),q=edgePt(e2,x,y,a,b,c,d,t,W);
+      const i=segs.length;segs.push([p[0],q[0]]);
+      P.set(p[0],[p[1],p[2]]);P.set(q[0],[q[1],q[2]]);
+      link(p[0],i);link(q[0],i);
+    }
+  }
+  const used=new Uint8Array(segs.length),out=[];
+  const other=(si,id)=>segs[si][0]===id?segs[si][1]:segs[si][0];
+  for(let s0=0;s0<segs.length;s0++){
+    if(used[s0])continue;used[s0]=1;
+    const fw=[segs[s0][0],segs[s0][1]],bw=[];
+    for(;;){const end=fw[fw.length-1];const nx=(adj.get(end)||[]).find(i=>!used[i]);if(nx===undefined)break;used[nx]=1;fw.push(other(nx,end));}
+    let st=fw[0];
+    for(;;){const nx=(adj.get(st)||[]).find(i=>!used[i]);if(nx===undefined)break;used[nx]=1;st=other(nx,st);bw.push(st);}
+    const ids=bw.reverse().concat(fw);
+    const closed=ids.length>3&&ids[0]===ids[ids.length-1];
+    if(ids.length<4)continue;
+    out.push({closed,pts:ids.map(id=>P.get(id))});
+  }
+  return out;
+}
+function rdp(pts,eps){
+  if(pts.length<4)return pts;
+  const keep=new Uint8Array(pts.length);keep[0]=keep[pts.length-1]=1;
+  const st=[[0,pts.length-1]];
+  while(st.length){
+    const [i,j]=st.pop();let md=0,mi=-1;
+    const [x1,y1]=pts[i],[x2,y2]=pts[j],dx=x2-x1,dy=y2-y1,l2=dx*dx+dy*dy,l=Math.sqrt(l2);
+    for(let k=i+1;k<j;k++){
+      const [x,y]=pts[k];
+      const d=l2===0?Math.hypot(x-x1,y-y1):Math.abs(dy*(x-x1)-dx*(y-y1))/l;
+      if(d>md){md=d;mi=k;}
+    }
+    if(md>eps&&mi>0){keep[mi]=1;st.push([i,mi],[mi,j]);}
+  }
+  return pts.filter((_,i)=>keep[i]);
+}
+function elevAt(R,lon,lat){
+  const gx=Math.min(R.W-1.001,Math.max(0,lonToPx(lon,R.z)-R.x0-0.5)),gy=Math.min(R.H-1.001,Math.max(0,latToPy(lat,R.z)-R.y0-0.5));
+  const i=Math.floor(gx),j=Math.floor(gy),fx=gx-i,fy=gy-j,W=R.W,e=R.el;
+  return e[j*W+i]*(1-fx)*(1-fy)+e[j*W+i+1]*fx*(1-fy)+e[(j+1)*W+i]*(1-fx)*fy+e[(j+1)*W+i+1]*fx*fy;
+}
+function mkProj(b,mode){
+  const lonC=(b.w+b.e)/2,latC=(b.s+b.n)/2,zone=Math.floor((lonC+180)/6)+1;
+  let ox=0,oy=0;
+  if(mode==='local'){[ox,oy]=toUTM(b.s,b.w,zone);}
+  return{zone,epsg:(latC<0?32700:32600)+zone,mode,fn:(lon,lat)=>{const[x,y]=toUTM(lat,lon,zone);return[x-ox,y-oy];}};
+}
+// ==PURE-END==
+
+const $=id=>document.getElementById(id);
+const MAXSIDE=6000;
+let bbox=null,rect=null,R=null,drawing=false,startLL=null;
+const outGroup=L.layerGroup();
+
+/* ---------- map ---------- */
+const map=L.map('map',{preferCanvas:true}).setView([0.3476,32.5825],14);
+const base={
+  osm:L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap contributors'}),
+  sat:L.tileLayer('https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery © Esri'})
+};
+base.osm.addTo(map);outGroup.addTo(map);
+$('bmOsm').onclick=()=>{map.removeLayer(base.sat);base.osm.addTo(map);$('bmOsm').classList.add('on');$('bmSat').classList.remove('on');};
+$('bmSat').onclick=()=>{map.removeLayer(base.osm);base.sat.addTo(map);$('bmSat').classList.add('on');$('bmOsm').classList.remove('on');};
+
+async function search(){
+  const q=$('q').value.trim();if(!q)return;
+  try{
+    const r=await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&q='+encodeURIComponent(q));
+    const j=await r.json();
+    if(!j.length){$('areaInfo').textContent='No place found for "'+q+'".';return;}
+    const b=j[0].boundingbox.map(Number);
+    map.fitBounds([[b[0],b[2]],[b[1],b[3]]],{maxZoom:16});
+  }catch(e){$('areaInfo').textContent='Search failed. Check your connection.';}
+}
+$('goBtn').onclick=search;
+$('q').addEventListener('keydown',e=>{if(e.key==='Enter')search();});
+
+function dims(b){
+  const latC=(b.s+b.n)/2;
+  return{w:(b.e-b.w)*111320*Math.cos(latC*PI/180),h:(b.n-b.s)*110574};
+}
+function setBBox(b){
+  bbox=b;
+  if(rect)map.removeLayer(rect);
+  rect=L.rectangle([[b.s,b.w],[b.n,b.e]],{color:'#d9501e',weight:2,fillOpacity:.08,interactive:false}).addTo(map);
+  const d=dims(b),p=mkProj(b,'utm'),big=Math.max(d.w,d.h)>MAXSIDE;
+  $('areaInfo').textContent=`${(d.w/1000).toFixed(2)} × ${(d.h/1000).toFixed(2)} km · ${(d.w*d.h/1e4).toFixed(0)} ha · UTM ${p.zone}${(b.s+b.n)<0?'S':'N'} (EPSG:${p.epsg})`+(big?'\nToo large. Keep each side under 6 km.':'');
+  $('areaInfo').classList.toggle('warn',big);
+  $('genBtn').disabled=big;
+}
+const mapEl=$('map');
+$('drawBtn').onclick=()=>{drawing=true;map.dragging.disable();mapEl.classList.add('drawing');$('areaInfo').classList.remove('warn');$('areaInfo').textContent='Press and drag on the map to draw a box.';};
+$('viewBtn').onclick=()=>{const m=map.getBounds();setBBox({s:m.getSouth(),w:m.getWest(),n:m.getNorth(),e:m.getEast()});};
+function finishDraw(){drawing=false;startLL=null;map.dragging.enable();mapEl.classList.remove('drawing');}
+mapEl.addEventListener('pointerdown',e=>{
+  if(!drawing||e.target.closest('.leaflet-control')||e.target.closest('.seg'))return;
+  startLL=map.mouseEventToLatLng(e);e.preventDefault();e.stopPropagation();
+  try{mapEl.setPointerCapture(e.pointerId);}catch(_){}
+},true);
+mapEl.addEventListener('pointermove',e=>{
+  if(!drawing||!startLL)return;
+  const p=map.mouseEventToLatLng(e);
+  setBBox({s:Math.min(startLL.lat,p.lat),n:Math.max(startLL.lat,p.lat),w:Math.min(startLL.lng,p.lng),e:Math.max(startLL.lng,p.lng)});
+},true);
+mapEl.addEventListener('pointerup',e=>{if(drawing&&startLL){e.stopPropagation();finishDraw();}},true);
+
+/* ---------- helpers ---------- */
+function log(s,pct){const l=$('log');l.textContent+=s+'\n';l.scrollTop=l.scrollHeight;if(pct!=null)$('prog').style.width=pct+'%';}
+const nextFrame=()=>new Promise(r=>setTimeout(r,16));
+function loadImg(url){
+  return new Promise((res,rej)=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>res(im);im.onerror=()=>rej(new Error('Tile failed: '+url));im.src=url;});
+}
+function pxRange(b,z){
+  const x0=Math.floor(lonToPx(b.w,z)),x1=Math.ceil(lonToPx(b.e,z)),y0=Math.floor(latToPy(b.n,z)),y1=Math.ceil(latToPy(b.s,z));
+  return{x0,x1,y0,y1,W:x1-x0,H:y1-y0,tx0:Math.floor(x0/256),tx1:Math.floor((x1-1)/256),ty0:Math.floor(y0/256),ty1:Math.floor((y1-1)/256)};
+}
+function autoZoom(b){
+  for(let z=15;z>=10;z--){const r=pxRange(b,z);if(Math.max(r.W,r.H)<=1200&&(r.tx1-r.tx0+1)*(r.ty1-r.ty0+1)<=40)return z;}
+  return 10;
+}
+async function stitch(b,z,urlFn,cap){
+  const r=pxRange(b,z),nx=r.tx1-r.tx0+1,ny=r.ty1-r.ty0+1;
+  if(nx*ny>cap)throw new Error('Area needs too many tiles ('+nx*ny+'). Pick a smaller area or lower detail.');
+  const cv=document.createElement('canvas');cv.width=nx*256;cv.height=ny*256;
+  const cx=cv.getContext('2d',{willReadFrequently:true});
+  const jobs=[];
+  for(let ty=r.ty0;ty<=r.ty1;ty++)for(let tx=r.tx0;tx<=r.tx1;tx++){
+    jobs.push(loadImg(urlFn(z,tx,ty)).then(im=>cx.drawImage(im,(tx-r.tx0)*256,(ty-r.ty0)*256)));
+  }
+  await Promise.all(jobs);
+  return{cv,cx,r};
+}
+
+/* ---------- data ---------- */
+async function loadElevation(b,z){
+  const {cx,r}=await stitch(b,z,(z,x,y)=>`https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,40);
+  const d=cx.getImageData(r.x0-r.tx0*256,r.y0-r.ty0*256,r.W,r.H).data,el=new Float32Array(r.W*r.H);
+  for(let i=0;i<el.length;i++)el[i]=d[i*4]*256+d[i*4+1]+d[i*4+2]/256-32768;
+  return{el,W:r.W,H:r.H,x0:r.x0,y0:r.y0,z};
+}
+async function fetchOSM(b,want){
+  const bb=`${b.s},${b.w},${b.n},${b.e}`;
+  let q='[out:json][timeout:60];(';
+  if(want.build)q+=`way["building"](${bb});`;
+  if(want.road)q+=`way["highway"](${bb});`;
+  if(want.water)q+=`way["natural"="water"](${bb});way["waterway"](${bb});`;
+  q+=');out geom;';
+  const hosts=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter'];
+  let j=null,err=null;
+  for(const h of hosts){
+    try{const r=await fetch(h,{method:'POST',body:'data='+encodeURIComponent(q),headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if(!r.ok)throw new Error('HTTP '+r.status);j=await r.json();break;}catch(e){err=e;}
+  }
+  if(!j)throw err||new Error('Overpass unavailable');
+  const res={buildings:[],roads:[],water:[]};
+  for(const e of j.elements){
+    if(e.type!=='way'||!e.geometry||e.geometry.length<2)continue;
+    const g=e.geometry.map(p=>[p.lon,p.lat]),t=e.tags||{};
+    const f0=g[0],f1=g[g.length-1],closed=g.length>3&&f0[0]===f1[0]&&f0[1]===f1[1];
+    if(t.building&&closed){
+      let h=parseFloat(t.height);if(!(h>0))h=parseFloat(t['building:levels'])*3.2;if(!(h>0))h=6;
+      res.buildings.push({g,h});
+    }else if(t.highway)res.roads.push({g,type:t.highway,name:t.name||''});
+    else if(t.natural==='water'&&closed)res.water.push({g,poly:true});
+    else if(t.waterway)res.water.push({g,poly:false});
+  }
+  return res;
+}
+
+/* ---------- generate ---------- */
+$('genBtn').onclick=async()=>{
+  if(!bbox)return;
+  $('log').textContent='';$('stats').hidden=true;outGroup.clearLayers();R=null;setDl(false);
+  $('genBtn').disabled=true;$('prog').style.width='3%';
+  try{
+    const z=$('zoom').value==='auto'?autoZoom(bbox):+$('zoom').value;
+    log('Loading elevation tiles (zoom '+z+')…',10);await nextFrame();
+    const E=await loadElevation(bbox,z);
+    E.el=blur(E.el,E.W,E.H,+$('smooth').value);
+    let mn=Infinity,mx=-Infinity;for(const v of E.el){if(v<mn)mn=v;if(v>mx)mx=v;}
+    log(`Grid ${E.W} × ${E.H}, elevation ${mn.toFixed(0)} to ${mx.toFixed(0)} m`,35);await nextFrame();
+    const iv=+$('interval').value,mj=+$('major').value;
+    let first=Math.ceil(mn/iv)*iv,levels=[];
+    for(let t=first;t<=mx;t+=iv)levels.push(t);
+    if(levels.length>400)throw new Error('Too many contour levels. Use a larger interval.');
+    const contours=[];
+    for(let li=0;li<levels.length;li++){
+      const t=levels[li],major=Math.round(t/iv)%mj===0;
+      for(const ch of contourChains(E.el,E.W,E.H,t)){
+        const pts=rdp(ch.pts,0.25).map(([gx,gy])=>[pxToLon(E.x0+gx+0.5,z),pyToLat(E.y0+gy+0.5,z)]);
+        if(pts.length>=3)contours.push({lvl:t,major,closed:ch.closed,pts});
+      }
+      if(li%4===0){log_p(35+55*li/levels.length);await nextFrame();}
+    }
+    log(`${contours.length} contour lines at ${iv} m`,60);
+    R={b:{...bbox},z,...E,min:mn,max:mx,iv,contours,osm:{buildings:[],roads:[],water:[]}};
+    const want={build:$('lyBuild').checked,road:$('lyRoad').checked,water:$('lyWater').checked};
+    if(want.build||want.road||want.water){
+      log('Fetching OpenStreetMap features…',70);await nextFrame();
+      try{R.osm=await fetchOSM(bbox,want);log(`${R.osm.buildings.length} buildings, ${R.osm.roads.length} roads, ${R.osm.water.length} water features`,90);}
+      catch(e){log('OpenStreetMap request failed ('+e.message+'). Contours are still available.',90);}
+    }
+    drawResult();
+    $('stats').hidden=false;
+    $('stats').textContent=`${mn.toFixed(0)}–${mx.toFixed(0)} m · ${contours.length} contours · ${R.osm.buildings.length} buildings · ${R.osm.roads.length} roads`;
+    setDl(true);log('Done.',100);
+  }catch(e){log('Error: '+e.message);$('prog').style.width='0%';}
+  finally{$('genBtn').disabled=false;}
+};
+function log_p(p){$('prog').style.width=p+'%';}
+function setDl(on){document.querySelectorAll('#dl .btn').forEach(b=>b.disabled=!on);$('v3dBtn').disabled=!on;}
+function drawResult(){
+  outGroup.clearLayers();
+  for(const w of R.osm.water){
+    if(w.poly)L.polygon(w.g.map(p=>[p[1],p[0]]),{color:'#2f7fb8',weight:1,fillOpacity:.35,interactive:false}).addTo(outGroup);
+    else L.polyline(w.g.map(p=>[p[1],p[0]]),{color:'#2f7fb8',weight:1.5,interactive:false}).addTo(outGroup);
+  }
+  for(const r of R.osm.roads)L.polyline(r.g.map(p=>[p[1],p[0]]),{color:'#6b6f6c',weight:1,interactive:false}).addTo(outGroup);
+  for(const b of R.osm.buildings)L.polygon(b.g.map(p=>[p[1],p[0]]),{color:'#14231f',weight:1,fillColor:'#8a9a94',fillOpacity:.6,interactive:false}).addTo(outGroup);
+  for(const c of R.contours){
+    const ll=c.pts.map(p=>[p[1],p[0]]);
+    const l=L.polyline(ll,{color:c.major?'#b4380f':'#d9501e',weight:c.major?2:1,opacity:c.major?.95:.7});
+    l.bindTooltip(c.lvl+' m',{sticky:true});l.addTo(outGroup);
+  }
+}
+
+/* ---------- meshes (shared by OBJ, STL and the preview) ---------- */
+function ramp(t){
+  const s=[[0,[.33,.55,.36]],[.35,[.64,.7,.42]],[.65,[.78,.64,.46]],[1,[.96,.94,.9]]];
+  for(let i=1;i<s.length;i++)if(t<=s[i][0]){const a=s[i-1],b=s[i],u=(t-a[0])/(b[0]-a[0]);return a[1].map((v,k)=>v+(b[1][k]-v)*u);}
+  return s[3][1];
+}
+function terrainMesh(R,fn,maxN,exag){
+  const st=Math.max(1,Math.ceil(Math.max(R.W,R.H)/maxN));
+  const xs=[],ys=[];
+  for(let i=0;i<R.W-1;i+=st)xs.push(i);xs.push(R.W-1);
+  for(let j=0;j<R.H-1;j+=st)ys.push(j);ys.push(R.H-1);
+  const nx=xs.length,ny=ys.length,v=[],col=[],f=[];
+  const span=Math.max(1e-6,R.max-R.min);
+  for(let j=0;j<ny;j++)for(let i=0;i<nx;i++){
+    const gx=xs[i],gy=ys[j],z=R.el[gy*R.W+gx];
+    const lon=pxToLon(R.x0+gx+0.5,R.z),lat=pyToLat(R.y0+gy+0.5,R.z),[x,y]=fn(lon,lat);
+    v.push(x,y,z*exag);col.push(...ramp((z-R.min)/span));
+  }
+  for(let j=0;j<ny-1;j++)for(let i=0;i<nx-1;i++){
+    const a=j*nx+i,b=a+1,d=a+nx,c=d+1;
+    f.push(a,d,c,a,c,b);
+  }
+  return{v,f,col,nx,ny};
+}
+function buildingMesh(R,fn,exag){
+  const v=[],f=[];
+  for(const bd of R.osm.buildings){
+    let ring=bd.g.slice(0,-1);if(ring.length<3)continue;
+    let pts=ring.map(([lo,la])=>fn(lo,la));
+    let area=0;for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length];area+=p[0]*q[1]-q[0]*p[1];}
+    if(Math.abs(area)<4)continue;
+    if(area<0){pts.reverse();ring=ring.slice().reverse();}
+    const el=ring.map(([lo,la])=>elevAt(R,lo,la));
+    const zb=Math.min(...el)*exag,zt=Math.max(...el)*exag+bd.h*exag;
+    const o=v.length/3,n=pts.length;
+    for(const p of pts)v.push(p[0],p[1],zb);
+    for(const p of pts)v.push(p[0],p[1],zt);
+    let tri=[];
+    try{tri=THREE.ShapeUtils.triangulateShape(pts.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){}
+    for(const t of tri)f.push(o+n+t[0],o+n+t[1],o+n+t[2]);
+    for(let i=0;i<n;i++){const j=(i+1)%n;f.push(o+i,o+j,o+n+j,o+i,o+n+j,o+n+i);}
+  }
+  return{v,f};
+}
+
+/* ---------- exporters ---------- */
+const fx=n=>(+n).toFixed(3);
+function dxf(R,P){
+  const out=[],w=(c,v)=>out.push(String(c),String(v));
+  const layers=[['CONTOUR_MINOR',30],['CONTOUR_MAJOR',10],['BUILDINGS',4],['ROADS',8],['WATER',5]];
+  w(0,'SECTION');w(2,'HEADER');w(9,'$ACADVER');w(1,'AC1009');w(9,'$INSUNITS');w(70,6);w(0,'ENDSEC');
+  w(0,'SECTION');w(2,'TABLES');
+  w(0,'TABLE');w(2,'LTYPE');w(70,1);w(0,'LTYPE');w(2,'CONTINUOUS');w(70,0);w(3,'Solid line');w(72,65);w(73,0);w(40,0);w(0,'ENDTAB');
+  w(0,'TABLE');w(2,'LAYER');w(70,layers.length);
+  for(const [n,c] of layers){w(0,'LAYER');w(2,n);w(70,0);w(62,c);w(6,'CONTINUOUS');}
+  w(0,'ENDTAB');w(0,'ENDSEC');
+  w(0,'SECTION');w(2,'ENTITIES');
+  const poly=(layer,pts,closed)=>{
+    w(0,'POLYLINE');w(8,layer);w(66,1);w(10,0);w(20,0);w(30,0);w(70,8+(closed?1:0));
+    for(const p of pts){w(0,'VERTEX');w(8,layer);w(10,fx(p[0]));w(20,fx(p[1]));w(30,fx(p[2]));w(70,32);}
+    w(0,'SEQEND');w(8,layer);
+  };
+  const drape=$('drape').checked,zOf=(lo,la)=>drape?elevAt(R,lo,la):0;
+  for(const c of R.contours){
+    const pts=(c.closed?c.pts.slice(0,-1):c.pts).map(([lo,la])=>{const [x,y]=P.fn(lo,la);return[x,y,c.lvl];});
+    poly(c.major?'CONTOUR_MAJOR':'CONTOUR_MINOR',pts,c.closed);
+  }
+  for(const b of R.osm.buildings)poly('BUILDINGS',b.g.slice(0,-1).map(([lo,la])=>{const [x,y]=P.fn(lo,la);return[x,y,zOf(lo,la)];}),true);
+  for(const r of R.osm.roads)poly('ROADS',r.g.map(([lo,la])=>{const [x,y]=P.fn(lo,la);return[x,y,zOf(lo,la)];}),false);
+  for(const wt of R.osm.water)poly('WATER',(wt.poly?wt.g.slice(0,-1):wt.g).map(([lo,la])=>{const [x,y]=P.fn(lo,la);return[x,y,zOf(lo,la)];}),wt.poly);
+  w(0,'ENDSEC');w(0,'EOF');
+  return out.join('\n');
+}
+function geojson(R){
+  const F=[];
+  for(const c of R.contours)F.push({type:'Feature',properties:{layer:'contour',elevation:c.lvl,major:c.major},geometry:{type:'LineString',coordinates:c.pts.map(p=>[+p[0].toFixed(7),+p[1].toFixed(7),c.lvl])}});
+  for(const b of R.osm.buildings)F.push({type:'Feature',properties:{layer:'building',height:b.h},geometry:{type:'Polygon',coordinates:[b.g]}});
+  for(const r of R.osm.roads)F.push({type:'Feature',properties:{layer:'road',highway:r.type,name:r.name},geometry:{type:'LineString',coordinates:r.g}});
+  for(const w of R.osm.water)F.push({type:'Feature',properties:{layer:'water'},geometry:w.poly?{type:'Polygon',coordinates:[w.g]}:{type:'LineString',coordinates:w.g}});
+  return JSON.stringify({type:'FeatureCollection',features:F});
+}
+function obj(R,P){
+  const T=terrainMesh(R,P.fn,256,1),lines=['# FreeTopo export. Units: metres. EPSG:'+(P.mode==='utm'?P.epsg:'local origin at SW corner'),'o terrain'];
+  const emit=(m,off)=>{for(let i=0;i<m.v.length;i+=3)lines.push(`v ${fx(m.v[i])} ${fx(m.v[i+1])} ${fx(m.v[i+2])}`);};
+  emit(T);
+  for(let i=0;i<T.f.length;i+=3)lines.push(`f ${T.f[i]+1} ${T.f[i+1]+1} ${T.f[i+2]+1}`);
+  if(R.osm.buildings.length){
+    const B=buildingMesh(R,P.fn,1),off=T.v.length/3;
+    lines.push('o buildings');emit(B);
+    for(let i=0;i<B.f.length;i+=3)lines.push(`f ${B.f[i]+off+1} ${B.f[i+1]+off+1} ${B.f[i+2]+off+1}`);
+  }
+  return lines.join('\n');
+}
+function stl(R){
+  const P=mkProj(R.b,'local'),T=terrainMesh(R,P.fn,200,1),mm=+$('mm').value||150,ex=+$('exag').value||1;
+  const {nx,ny,v}=T;
+  let maxX=0,minZ=Infinity;
+  for(let i=0;i<v.length;i+=3){if(v[i]>maxX)maxX=v[i];if(v[i+2]<minZ)minZ=v[i+2];}
+  const s=mm/maxX,base=4,V=[];
+  for(let i=0;i<v.length;i+=3)V.push([v[i]*s,v[i+1]*s,base+(v[i+2]-minZ)*ex*s]);
+  const tris=[];
+  const tri=(a,b,c,out)=>{
+    const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],w=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+    const n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];
+    if(n[0]*out[0]+n[1]*out[1]+n[2]*out[2]<0)tris.push([a,c,b]);else tris.push([a,b,c]);
+  };
+  for(let i=0;i<T.f.length;i+=3)tri(V[T.f[i]],V[T.f[i+1]],V[T.f[i+2]],[0,0,1]);
+  const loop=[];
+  for(let i=0;i<nx;i++)loop.push({t:V[i]});
+  for(let j=1;j<ny;j++)loop.push({t:V[j*nx+nx-1]});
+  for(let i=nx-2;i>=0;i--)loop.push({t:V[(ny-1)*nx+i]});
+  for(let j=ny-2;j>0;j--)loop.push({t:V[j*nx]});
+  const ctr=[maxX*s/2,V[0][1]/2,0];
+  for(let i=0;i<loop.length;i++){
+    const A=loop[i],B=loop[(i+1)%loop.length],a=A.t,b=B.t;
+    const a0=[a[0],a[1],0],b0=[b[0],b[1],0];
+    const o=(i<nx-1)?[0,1,0]:(i<nx+ny-2)?[1,0,0]:(i<2*nx+ny-3)?[0,-1,0]:[-1,0,0];
+    tri(a,b,b0,o);tri(a,b0,a0,o);
+    tri(a0,b0,ctr,[0,0,-1]);
+  }
+  const buf=new ArrayBuffer(84+tris.length*50),dv=new DataView(buf);
+  dv.setUint32(80,tris.length,true);
+  let p=84;
+  for(const t of tris){
+    const u=[t[1][0]-t[0][0],t[1][1]-t[0][1],t[1][2]-t[0][2]],w=[t[2][0]-t[0][0],t[2][1]-t[0][1],t[2][2]-t[0][2]];
+    let n=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]];const l=Math.hypot(...n)||1;n=n.map(x=>x/l);
+    for(const x of n){dv.setFloat32(p,x,true);p+=4;}
+    for(const q of t)for(const x of q){dv.setFloat32(p,x,true);p+=4;}
+    p+=2;
+  }
+  return buf;
+}
+function csv(R,P){
+  const st=Math.max(1,Math.ceil(Math.max(R.W,R.H)/300)),rows=['x,y,z'];
+  for(let j=0;j<R.H;j+=st)for(let i=0;i<R.W;i+=st){
+    const [x,y]=P.fn(pxToLon(R.x0+i+0.5,R.z),pyToLat(R.y0+j+0.5,R.z));
+    rows.push(`${fx(x)},${fx(y)},${R.el[j*R.W+i].toFixed(2)}`);
+  }
+  return rows.join('\n');
+}
+
+/* ---------- shapefile writer ---------- */
+function shpPair(feats,type){
+  let bx0=1/0,by0=1/0,bx1=-1/0,by1=-1/0;
+  const recs=feats.map(parts=>{
+    let np=0,x0=1/0,y0=1/0,x1=-1/0,y1=-1/0;
+    for(const pt of parts){np+=pt.length;for(const [x,y] of pt){if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}}
+    bx0=Math.min(bx0,x0);by0=Math.min(by0,y0);bx1=Math.max(bx1,x1);by1=Math.max(by1,y1);
+    return{parts,np,len:44+4*parts.length+16*np,box:[x0,y0,x1,y1]};
+  });
+  const shpLen=100+recs.reduce((a,r)=>a+8+r.len,0),shxLen=100+8*recs.length;
+  const shp=new DataView(new ArrayBuffer(shpLen)),shx=new DataView(new ArrayBuffer(shxLen));
+  const head=(dv,total)=>{dv.setInt32(0,9994);dv.setInt32(24,total/2);dv.setInt32(28,1000,true);dv.setInt32(32,type,true);
+    dv.setFloat64(36,bx0,true);dv.setFloat64(44,by0,true);dv.setFloat64(52,bx1,true);dv.setFloat64(60,by1,true);};
+  head(shp,shpLen);head(shx,shxLen);
+  let p=100;
+  recs.forEach((r,i)=>{
+    shx.setInt32(100+i*8,p/2);shx.setInt32(104+i*8,r.len/2);
+    shp.setInt32(p,i+1);shp.setInt32(p+4,r.len/2);p+=8;
+    shp.setInt32(p,type,true);
+    r.box.forEach((v,k)=>shp.setFloat64(p+4+k*8,v,true));
+    shp.setInt32(p+36,r.parts.length,true);shp.setInt32(p+40,r.np,true);p+=44;
+    let idx=0;for(const pt of r.parts){shp.setInt32(p,idx,true);p+=4;idx+=pt.length;}
+    for(const pt of r.parts)for(const [x,y] of pt){shp.setFloat64(p,x,true);shp.setFloat64(p+8,y,true);p+=16;}
+  });
+  return{shp:shp.buffer,shx:shx.buffer};
+}
+function dbfFile(fields,rows){
+  const rl=1+fields.reduce((a,f)=>a+f.l,0),hl=33+32*fields.length;
+  const buf=new Uint8Array(hl+rl*rows.length+1),dv=new DataView(buf.buffer),now=new Date();
+  buf[0]=3;buf[1]=now.getFullYear()-1900;buf[2]=now.getMonth()+1;buf[3]=now.getDate();
+  dv.setUint32(4,rows.length,true);dv.setUint16(8,hl,true);dv.setUint16(10,rl,true);
+  fields.forEach((f,i)=>{const o=32+i*32;for(let k=0;k<Math.min(10,f.n.length);k++)buf[o+k]=f.n.charCodeAt(k);buf[o+11]=f.t.charCodeAt(0);buf[o+16]=f.l;buf[o+17]=f.d||0;});
+  buf[32+32*fields.length]=0x0D;
+  let p=hl;
+  for(const row of rows){
+    buf[p++]=0x20;
+    fields.forEach((f,i)=>{
+      let s=f.t==='N'?(+row[i]).toFixed(f.d||0):String(row[i]==null?'':row[i]);
+      s=s.replace(/[^\x20-\x7e]/g,'?');
+      s=f.t==='N'?s.padStart(f.l,' ').slice(-f.l):s.padEnd(f.l,' ').slice(0,f.l);
+      for(let k=0;k<f.l;k++)buf[p++]=s.charCodeAt(k);
+    });
+  }
+  buf[p]=0x1A;
+  return buf.buffer;
+}
+function prjWKT(P){
+  if(P.mode!=='utm')return null;
+  const south=P.epsg>32700,cm=(P.zone-1)*6-180+3;
+  return `PROJCS["WGS_1984_UTM_Zone_${P.zone}${south?'S':'N'}",GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",${south?'10000000.0':'0.0'}],PARAMETER["Central_Meridian",${cm}.0],PARAMETER["Scale_Factor",0.9996],PARAMETER["Latitude_Of_Origin",0.0],UNIT["Meter",1.0]]`;
+}
+function shapefiles(R,P){
+  const files=[],prj=prjWKT(P),pr=g=>g.map(([lo,la])=>P.fn(lo,la));
+  const clockwise=r=>{let a=0;for(let i=0;i<r.length-1;i++)a+=(r[i+1][0]-r[i][0])*(r[i+1][1]+r[i][1]);return a>0;};
+  const poly=g=>{const r=pr(g);return clockwise(r)?r:r.reverse();};
+  const add=(name,type,feats,fields)=>{
+    if(!feats.length)return;
+    const {shp,shx}=shpPair(feats.map(f=>f.parts),type);
+    const d='shapefiles/'+name;
+    files.push({name:d+'.shp',data:new Blob([shp])},{name:d+'.shx',data:new Blob([shx])},{name:d+'.dbf',data:new Blob([dbfFile(fields,feats.map(f=>f.row))])});
+    if(prj)files.push({name:d+'.prj',data:prj});
+  };
+  const ID={n:'ID',t:'N',l:8,d:0};
+  add('contours',3,R.contours.map((c,i)=>({parts:[pr(c.pts)],row:[i+1,c.lvl,c.major?1:0]})),[ID,{n:'ELEV',t:'N',l:10,d:2},{n:'MAJOR',t:'N',l:1,d:0}]);
+  add('buildings',5,R.osm.buildings.map((b,i)=>({parts:[poly(b.g)],row:[i+1,b.h]})),[ID,{n:'HEIGHT',t:'N',l:7,d:1}]);
+  add('roads',3,R.osm.roads.map((r,i)=>({parts:[pr(r.g)],row:[i+1,r.type,r.name]})),[ID,{n:'TYPE',t:'C',l:24},{n:'NAME',t:'C',l:60}]);
+  add('water_areas',5,R.osm.water.filter(w=>w.poly).map((w,i)=>({parts:[poly(w.g)],row:[i+1]})),[ID]);
+  add('water_lines',3,R.osm.water.filter(w=>!w.poly).map((w,i)=>({parts:[pr(w.g)],row:[i+1]})),[ID]);
+  return files;
+}
+async function satellite(R){
+  let z=19,r;
+  for(;z>=10;z--){r=pxRange(R.b,z);const t=(r.tx1-r.tx0+1)*(r.ty1-r.ty0+1);if(Math.max(r.W,r.H)<=4096&&t<=100)break;}
+  const {cv,r:rr}=await stitch(R.b,z,(z,x,y)=>`https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,100);
+  const out=document.createElement('canvas');out.width=rr.W;out.height=rr.H;
+  out.getContext('2d').drawImage(cv,rr.x0-rr.tx0*256,rr.y0-rr.ty0*256,rr.W,rr.H,0,0,rr.W,rr.H);
+  const blob=await new Promise((res,rej)=>out.toBlob(b=>b?res(b):rej(new Error('Image export blocked by the browser')),'image/png'));
+  const res=40075016.68557849/(256*2**z),half=20037508.342789244;
+  const mx=rr.x0*res-half,my=half-rr.y0*res;
+  const pgw=[res,0,0,-res,mx+res/2,my-res/2].map(n=>n.toFixed(6)).join('\n')+'\n';
+  return{blob,pgw};
+}
+
+/* ---------- download ---------- */
+function save(name,data,type){
+  const blob=data instanceof Blob?data:new Blob([data],{type});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),3000);
+}
+async function build(kind){
+  const P=mkProj(R.b,$('crs').value),tag=`freetopo_${((R.b.s+R.b.n)/2).toFixed(4)}_${((R.b.w+R.b.e)/2).toFixed(4)}`;
+  const crs=P.mode==='utm'?`UTM zone ${P.zone}, EPSG:${P.epsg}`:'local';
+  switch(kind){
+    case'dxf':return[{name:tag+'.dxf',data:dxf(R,P)}];
+    case'geojson':return[{name:tag+'.geojson',data:geojson(R)}];
+    case'obj':return[{name:tag+'.obj',data:obj(R,P)}];
+    case'stl':return[{name:tag+'_print.stl',data:new Blob([stl(R)])}];
+    case'shp':return shapefiles(R,P);
+    case'csv':return[{name:tag+'_points.csv',data:csv(R,P)}];
+    case'png':{const s=await satellite(R);return[{name:tag+'_satellite.png',data:s.blob},{name:tag+'_satellite.pgw',data:s.pgw}];}
+    case'zip':{
+      const all=[];
+      for(const k of['dxf','geojson','obj','stl','csv','shp'])all.push(...await build(k));
+      try{all.push(...await build('png'));}catch(e){log('Satellite skipped: '+e.message);}
+      all.push({name:'README.txt',data:`FreeTopo export\nCoordinates: ${crs}\nElevation: Terrain Tiles (AWS). Buildings/roads/water: OpenStreetMap contributors (ODbL). Satellite: Esri World Imagery. PNG world file (.pgw) is in EPSG:3857.\n`});
+      return all;
+    }
+  }
+}
+document.querySelectorAll('#dl .btn').forEach(btn=>btn.addEventListener('click',async()=>{
+  if(!R)return;const k=btn.dataset.k;btn.disabled=true;
+  try{
+    const files=await build(k);
+    if(k==='zip'||k==='shp'){
+      const z=new JSZip();for(const f of files)z.file(f.name,f.data);
+      save(`freetopo_${((R.b.s+R.b.n)/2).toFixed(4)}_${((R.b.w+R.b.e)/2).toFixed(4)}_${k==='shp'?'shapefiles':'all'}.zip`,await z.generateAsync({type:'blob'}));
+    }else for(const f of files){save(f.name,f.data);await new Promise(r=>setTimeout(r,300));}
+  }catch(e){log('Export failed: '+e.message);}
+  btn.disabled=false;
+}));
+
+/* ---------- 3D preview ---------- */
+const V3={ready:false,meshes:[],th:-0.9,ph:1.0,dist:1000,tgt:[0,0,0],dirty:false};
+function init3D(){
+  const cv=$('c3d');
+  V3.r=new THREE.WebGLRenderer({canvas:cv,antialias:true});
+  V3.scene=new THREE.Scene();
+  V3.cam=new THREE.PerspectiveCamera(45,1,1,200000);V3.cam.up.set(0,0,1);
+  V3.scene.add(new THREE.HemisphereLight(0xffffff,0x556655,0.85));
+  const dl=new THREE.DirectionalLight(0xffffff,0.7);dl.position.set(1,-1,2);V3.scene.add(dl);
+  const pts=new Map();
+  cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);pts.set(e.pointerId,[e.clientX,e.clientY]);});
+  cv.addEventListener('pointerup',e=>pts.delete(e.pointerId));
+  cv.addEventListener('pointermove',e=>{
+    if(!pts.has(e.pointerId))return;
+    const prev=pts.get(e.pointerId);
+    if(pts.size===1){V3.th-=(e.clientX-prev[0])*0.006;V3.ph=Math.min(1.5,Math.max(0.1,V3.ph-(e.clientY-prev[1])*0.006));}
+    else if(pts.size===2){
+      const o=[...pts.entries()].find(([id])=>id!==e.pointerId)[1];
+      const d0=Math.hypot(prev[0]-o[0],prev[1]-o[1]),d1=Math.hypot(e.clientX-o[0],e.clientY-o[1]);
+      if(d1>0)V3.dist=Math.max(20,V3.dist*d0/d1);
+    }
+    pts.set(e.pointerId,[e.clientX,e.clientY]);V3.dirty=true;
+  });
+  cv.addEventListener('wheel',e=>{e.preventDefault();V3.dist=Math.max(20,V3.dist*Math.exp(e.deltaY*0.001));V3.dirty=true;},{passive:false});
+  window.addEventListener('resize',()=>{if(!$('view3d').hidden)resize3D();});
+  (function loop(){requestAnimationFrame(loop);if(V3.dirty){V3.dirty=false;draw3D();}})();
+  V3.ready=true;
+}
+function resize3D(){
+  const c=$('c3d'),w=c.clientWidth,h=c.clientHeight;
+  V3.r.setPixelRatio(Math.min(devicePixelRatio,2));V3.r.setSize(w,h,false);V3.cam.aspect=w/h;V3.cam.updateProjectionMatrix();V3.dirty=true;
+}
+function draw3D(){
+  const {th,ph,dist,tgt}=V3;
+  V3.cam.position.set(tgt[0]+dist*Math.sin(ph)*Math.cos(th),tgt[1]+dist*Math.sin(ph)*Math.sin(th),tgt[2]+dist*Math.cos(ph));
+  V3.cam.lookAt(tgt[0],tgt[1],tgt[2]);V3.r.render(V3.scene,V3.cam);
+}
+function geom(m,col){
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(m.v,3));
+  if(col)g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));
+  g.setIndex(m.f);g.computeVertexNormals();return g;
+}
+$('v3dBtn').onclick=()=>{
+  if(!R)return;
+  $('view3d').hidden=false;
+  if(!V3.ready)init3D();
+  for(const m of V3.meshes){V3.scene.remove(m);m.geometry.dispose();}V3.meshes=[];
+  const P=mkProj(R.b,'local'),ex=+$('exag').value||1;
+  const T=terrainMesh(R,P.fn,180,ex);
+  const tm=new THREE.Mesh(geom(T,T.col),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+  V3.scene.add(tm);V3.meshes.push(tm);
+  if(R.osm.buildings.length){
+    const B=buildingMesh(R,P.fn,ex);
+    const bm=new THREE.Mesh(geom(B),new THREE.MeshLambertMaterial({color:0xe9e5dc,side:THREE.DoubleSide}));
+    V3.scene.add(bm);V3.meshes.push(bm);
+  }
+  let mnx=1e9,mxx=-1e9,mny=1e9,mxy=-1e9,mnz=1e9,mxz=-1e9;
+  for(let i=0;i<T.v.length;i+=3){mnx=Math.min(mnx,T.v[i]);mxx=Math.max(mxx,T.v[i]);mny=Math.min(mny,T.v[i+1]);mxy=Math.max(mxy,T.v[i+1]);mnz=Math.min(mnz,T.v[i+2]);mxz=Math.max(mxz,T.v[i+2]);}
+  V3.tgt=[(mnx+mxx)/2,(mny+mxy)/2,(mnz+mxz)/2];V3.dist=Math.max(mxx-mnx,mxy-mny)*1.5;
+  resize3D();
+};
+$('close3d').onclick=()=>{$('view3d').hidden=true;};
+</script>
+</body>
+</html>
